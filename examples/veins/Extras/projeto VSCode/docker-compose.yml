@@ -1,0 +1,31 @@
+version: '3'
+
+networks:
+  mynetwork:
+    driver: bridge
+
+services:
+  projeto-app:
+    build: ./app
+    ports:
+      - "5000:5000"
+    networks:
+      - mynetwork
+
+  projeto-mysql:
+    image: mysql:5.7
+    restart: always
+    environment:
+      MYSQL_DATABASE: teste
+      MYSQL_USER: user
+      MYSQL_PASSWORD: 123
+      MYSQL_ROOT_PASSWORD: 1234
+    volumes:
+      - ./mysql/init.sql:/docker-entrypoint-initdb.d/init.sql
+      # ---> O AJUSTE CIRÚRGICO E SEGURO DE PERSISTÊNCIA ESTÁ AQUI:
+      - ./mysql/dados:/var/lib/mysql
+    networks:
+      - mynetwork
+    ports:
+      - "3306:3306"
+      - "33060:33060"

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<routes>
+    <vType id="car" accel="1.5" decel="3.0" length="5" sigma="0.5" />
+    <flow id="leve_1" begin="0" end="180" number="18" departGap="1.0" departLane="random" speedFactor="1.0" from="985000006#2" to="8082814#0" via="23921882#1" />
+    <flow id="leve_2" begin="0" end="180" number="17" departGap="1.0" departLane="random" speedFactor="1.0" from="260770898#8" to="-223333688#4" via="23921882#1" />
+</routes>
+

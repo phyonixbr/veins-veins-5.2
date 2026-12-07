@@ -1,0 +1,15 @@
+Dados Imagens docker
+    docker ps
+
+Commando acessar o banco de dados interno do docker: (senha 123)
+    docker exec -it projeto-projeto-mysql-1 mysql -u user -p
+
+comando enviar uma requisição atraves do powershell do windows:
+    Invoke-WebRequest -Uri "http://localhost:5000/receber_dados" -Method POST -Headers @{"Content-Type"="application/json"} -Body '{"placa": "ABC1234", "hora": "2023-10-27 10:30:00"}'
+
+
+descobrir o ip do meu conteiner
+    docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}'  projeto-projeto-app-1
+
+Mapear a porta do docker internamente para externamente
+    docker run -p 5000:5001 projeto-projeto-app-1

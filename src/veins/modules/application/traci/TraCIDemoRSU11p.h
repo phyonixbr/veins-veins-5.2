@@ -1,44 +1,29 @@
-//
-// Copyright (C) 2016 David Eckhoff <david.eckhoff@fau.de>
-//
-// Documentation for these modules is at http://veins.car2x.org/
-//
-// SPDX-License-Identifier: GPL-2.0-or-later
-//
-// This program is free software; you can redistribute it and/or modify
-// it under the terms of the GNU General Public License as published by
-// the Free Software Foundation; either version 2 of the License, or
-// (at your option) any later version.
-//
-// This program is distributed in the hope that it will be useful,
-// but WITHOUT ANY WARRANTY; without even the implied warranty of
-// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-// GNU General Public License for more details.
-//
-// You should have received a copy of the GNU General Public License
-// along with this program; if not, write to the Free Software
-// Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA  02111-1307  USA
-//
-
 #pragma once
 
 #include "veins/modules/application/ieee80211p/DemoBaseApplLayer.h"
 #include "veins/modules/application/traci/TraCIDemo11pMessage_m.h"
 #include <vector>
 #include <mutex>
+#include <iostream>
+#include <time.h>
+
+const int JANELA_TEMPO = 15;//Mesmo que no TraCIDemoRSU11p.cc
 
 namespace veins {
 
-/**
- * Small RSU Demo using 11p
- */
+/*
+    Small RSU Demo using 11p
+*/
+
 class VEINS_API TraCIDemoRSU11p : public DemoBaseApplLayer {
 protected:
     enum DemoApplMessageKinds {
-                    SEND_MSG_GESTAO,
-                    SEND_BEACON
-
+        SEND_MSG_GESTAO,
+        SEND_BEACON
     };
+
+    int countFileSynchronization = 0;
+    FILE *cfPtrArquivoBeacons = NULL;
     double periodoGestaoBeacon;
     cMessage *eventoEnviaBInf0rmacoeGestao;
     cMessage *eventoEnviaBeacon;
@@ -46,14 +31,36 @@ protected:
     std::mutex mtx;
     std::vector<int> listaBeaconsRecebidos;
     std::vector<int> listaAux;
+
+    // ---> AQUI ESTÁ A LISTA NOVA <---
+    std::vector<int> historicoVeiculosGeral;
+
+    // --- VARIÁVEIS NOVAS PARA A FILA TEMPORIZADA ---
+    cMessage* selfTimerMsg = nullptr;
+    int acumuladorVeiculosUnicos = 0;
+    simtime_t intervaloEnvio = JANELA_TEMPO;//tempo da lista
+
+    // Declaração das variáveis
+    struct tm* data_hora_atual; // Para armazenar data e hora atual
+    int qtdCar;
+    int qtdCarTransport;
+    int qtdCarUtility;
+    int qtdCarMotorcycle;
+
+    // Declaração do método gravaDadosJSON
+    void gravaDadosJSON();
+
+    // Métodos
     void onWSM(BaseFrame1609_4* wsm) override;
     void onWSA(DemoServiceAdvertisment* wsa) override;
     void recebeBeacon(TraCIDemo11pMessage* pMsg);
     bool existeVeiculoNaListaDeBeacons(int pIdVeiculo);
     void enviaDadosParaGestao();
-    void enviaDadosViaDocker(int pNumBeacomCarro);
+
+    // --- MÉTODO NOVO PARA GERENCIAR O DISPARO DO LOTE ---
+    void enviarLoteParaAPI();
     void initialize(int stage) override;
     void handleSelfMsg(cMessage* msg) override;
 };
 
-} // namespace veins
+}

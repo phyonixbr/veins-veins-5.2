@@ -1,172 +1,110 @@
-//
-// Copyright (C) 2016 David Eckhoff <david.eckhoff@fau.de>
-//
-// Documentation for these modules is at http://veins.car2x.org/
-//
-// SPDX-License-Identifier: GPL-2.0-or-later
-//
-// This program is free software; you can redistribute it and/or modify
-// it under the terms of the GNU General Public License as published by
-// the Free Software Foundation; either version 2 of the License, or
-// (at your option) any later version.
-//
-// This program is distributed in the hope that it will be useful,
-// but WITHOUT ANY WARRANTY; without even the implied warranty of
-// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-// GNU General Public License for more details.
-//
-// You should have received a copy of the GNU General Public License
-// along with this program; if not, write to the Free Software
-// Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA  02111-1307  USA
-//
-
 #include "veins/modules/application/traci/TraCIDemoRSU11p.h"
-
 #include "veins/modules/application/traci/TraCIDemo11pMessage_m.h"
+#include <iostream>
+#include <chrono>
+#include <string>
 
 using namespace veins;
 
 Define_Module(veins::TraCIDemoRSU11p);
 
+// ====================================================================
+// VARIÁVEL GLOBAL DE TEMPO (Altere apenas aqui: 15, 30 ou 60)
+const int JANELA_TEMPO_SEGUNDOS = 15;
+const std::string tipoTrafego = "leve"; //Ex: "leve", "pesado", "congestionado, de acordo o mapa escolhido"
+// ====================================================================
+
 void TraCIDemoRSU11p::initialize(int stage)
-{ //Método de Inicialização da RSU
-    BaseApplLayer::initialize(stage);
-    periodoGestaoBeacon = 50; //Definir aqui o tempo de sincronização com o módulo de gestão
+{
+    DemoBaseApplLayer::initialize(stage);
 
-    if (stage == 0) { //Estágio de Criação da RSU
-        eventoEnviaBInf0rmacoeGestao = new cMessage("msg Gestão Beacon evt",SEND_MSG_GESTAO);
+    if (stage == 0) {
+        acumuladorVeiculosUnicos = 0;
+        listaBeaconsRecebidos.clear();
 
-
-
+        // 1. Inicializa o ponteiro e agenda o primeiro alarme de acordo o tempo especificado
+        selfTimerMsg = new cMessage("enviarLoteTimer");
+        scheduleAt(simTime() + JANELA_TEMPO_SEGUNDOS, selfTimerMsg);//tempo da lista Ex: 15, 30, 60
     }
-    else if (stage == 1) {//Estági do início da transmissão
-
-        tempoInicioMsgGestaoBeacon = simTime().dbl() + periodoGestaoBeacon;
-
-       scheduleAt(tempoInicioMsgGestaoBeacon, eventoEnviaBInf0rmacoeGestao);
-
-    }
-
 }
 
-//Método que trata as mensagens manipuladas pelo própio dispositivo e mensagens recebidas ou enviadas via rede
 void TraCIDemoRSU11p::handleSelfMsg(cMessage* msg)
 {
-  // double timeSimulator = simTime().dbl();
-
-   if (msg->getKind() == SEND_MSG_GESTAO)
-   {
-       enviaDadosParaGestao();
-       tempoInicioMsgGestaoBeacon = simTime().dbl() + periodoGestaoBeacon;
-
-       scheduleAt(tempoInicioMsgGestaoBeacon, eventoEnviaBInf0rmacoeGestao);
-   }
-   else
-   {
-     BaseApplLayer::handleSelfMsg(msg);
-   }
-
-
-
+    // 2. Intercepta o alarme, descarrega o lote e reagenda o timer
+    if (msg == selfTimerMsg) {
+        enviarLoteParaAPI();
+        scheduleAt(simTime() + JANELA_TEMPO_SEGUNDOS, selfTimerMsg);//tempo da lista Ex: 15, 30, 60
+    }
+    else {
+        DemoBaseApplLayer::handleSelfMsg(msg);
+    }
 }
 
 void TraCIDemoRSU11p::onWSA(DemoServiceAdvertisment* wsa)
 {
-
-    // if this RSU receives a WSA for service 42, it will tune to the chan
     if (wsa->getPsid() == 42) {
         mac->changeServiceChannel(static_cast<Channel>(wsa->getTargetChannel()));
-        eventoEnviaBInf0rmacoeGestao = new cMessage("msg Gestão Beacon evt",SEND_MSG_GESTAO);
     }
-
 }
 
 void TraCIDemoRSU11p::onWSM(BaseFrame1609_4* frame)
 {
     TraCIDemo11pMessage* wsm = check_and_cast<TraCIDemo11pMessage*>(frame);
-
-    // this rsu repeats the received traffic update in 2 seconds plus some random delay
-    //sendDelayedDown(wsm->dup(), 2 + uniform(0.01, 0.2));
     recebeBeacon(wsm);
 }
 
-
-
-
 void TraCIDemoRSU11p::recebeBeacon(TraCIDemo11pMessage* pMsg)
 {
-   // Address::L2Type senderId;
-    int idVehiculoRemetente  = pMsg->getIdVeiculo();
+    if (pMsg == nullptr) return;
 
+    // CORREÇÃO CRUCIAL: Captura o ID real injetado pelo veículo (evita o ID -1)
+    int idVehiculoRemetente = pMsg->getIdVeiculo();
 
-
-     std::cout<<"\n Beacon Id="<<pMsg->getId()<<" Veiculo = "<< idVehiculoRemetente;
-
-
-    if (existeVeiculoNaListaDeBeacons(idVehiculoRemetente))
-    {
-       std::cout<< "\n Já existe Veiculo";
-    }
-    else
-    {
+    // FILTRO DE DEDUPLICAÇÃO: Verifica se o veículo já foi mapeado
+    if (!existeVeiculoNaListaDeBeacons(idVehiculoRemetente)) {
         listaBeaconsRecebidos.push_back(idVehiculoRemetente);
+        acumuladorVeiculosUnicos++;
+        std::cout << "[FILA RSU] Veiculo unico adicionado ao lote: ID " << idVehiculoRemetente << std::endl;
     }
-
 }
 
+void TraCIDemoRSU11p::enviarLoteParaAPI()
+{
+    static long long ultimoRTT = 0;
 
+    if (acumuladorVeiculosUnicos > 0) {
 
+        std::cout << "\n[⏰ DISPARO DA FILA] Enviando lote de " << acumuladorVeiculosUnicos
+                  << " veiculos para a API!" << std::endl;
+
+        // Monta o payload JSON incluindo a Janela e o Cenário
+        std::string jsonPayload = "{\"qtdCar\": " + std::to_string(acumuladorVeiculosUnicos) +
+                                  ", \"latenciaRede\": " + std::to_string(ultimoRTT) +
+                                  ", \"janela\": " + std::to_string(JANELA_TEMPO_SEGUNDOS) +
+                                  ", \"cenario\": \"" + tipoTrafego + "\"}";
+
+        std::string comando = "curl -s -X POST http://192.168.1.100:5000/api/dados "
+                              "-H \"Content-Type: application/json\" "
+                              "-d '" + jsonPayload + "' > /dev/null";
+
+        auto t0 = std::chrono::high_resolution_clock::now();
+        int resultadoCurl = system(comando.c_str());
+        (void)resultadoCurl;
+        auto t1 = std::chrono::high_resolution_clock::now();
+
+        ultimoRTT = std::chrono::duration_cast<std::chrono::milliseconds>(t1 - t0).count();
+
+        listaBeaconsRecebidos.clear();
+        acumuladorVeiculosUnicos = 0;
+    }
+}
 
 bool TraCIDemoRSU11p::existeVeiculoNaListaDeBeacons(int pIdVeiculo)
 {
-    bool resultado = false;
-    for (int i = 0; i< listaBeaconsRecebidos.size(); i++)
-    {
-        if (listaBeaconsRecebidos[i]==  pIdVeiculo)
-        {
-            resultado = true;
-            break;
+    for (size_t i = 0; i < listaBeaconsRecebidos.size(); i++) {
+        if (listaBeaconsRecebidos[i] == pIdVeiculo) {
+            return true;
         }
-
     }
-    return resultado;
-
+    return false;
 }
-
-void TraCIDemoRSU11p::enviaDadosParaGestao()
-{
-    int NumBeaconRecebidos;
-    int NumbeaconAux;
-
-    std::cout<<"\\--->>>>Evento de Envio de Dados  Periodo="<<simTime().dbl();
-
-    listaAux.clear();
-    listaAux = listaBeaconsRecebidos;  ///lista de msg recebidas em um período
-    //Início do Semaforo
-    mtx.lock();
-
-    NumBeaconRecebidos = listaBeaconsRecebidos.size();
-    NumbeaconAux = listaAux.size();
-    listaBeaconsRecebidos.clear();
-
-
-
-    std::cout << "\n $$$$$$$ Dados Disseminados para modulos de controle  BeaconRecebidos ="<<listaBeaconsRecebidos.size();
-    std::cout<< " NumBeacon Aux"<<NumbeaconAux;
-
-    //Fim do Semaforo
-    mtx.unlock();
-
-    //colocar o envio dos dados para o Docker dentro deste método
-    enviaDadosViaDocker(NumBeaconRecebidos);
-
-}
-
-void TraCIDemoRSU11p::enviaDadosViaDocker(int pNumBeacomCarro)
-{
-
-}
-
-
-
-
